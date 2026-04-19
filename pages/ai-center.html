@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – AI Center</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .ai-wrap { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
+    .pulse-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 24px 0; }
+    .rec-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; cursor: pointer; transition: all var(--transition); }
+    .rec-item:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: var(--shadow); }
+    .rec-title { font-family: var(--font-head); font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+    .rec-summary { font-size: 13px; color: var(--text-2); line-height: 1.5; margin-bottom: 10px; }
+    @media (max-width: 700px) { .pulse-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0;background:#1a2420">
+    <div class="hero-eyebrow">AI Center</div>
+    <div class="hero-title">See what the platform intelligence is noticing.</div>
+    <div class="hero-sub">AI-like insights summarize demand trends, helper readiness, urgency signals, and request recommendations.</div>
+  </div>
+  <div class="ai-wrap">
+    <div class="pulse-grid" id="pulse-grid">
+      <div class="stat-card"><div class="stat-label">Trend Pulse</div><div class="stat-value" id="p-trend">—</div><div class="stat-desc">Most common support area based on active community requests.</div></div>
+      <div class="stat-card"><div class="stat-label">Urgency Watch</div><div class="stat-value" id="p-urgent">—</div><div class="stat-desc">Requests currently flagged high priority by the urgency detector.</div></div>
+      <div class="stat-card"><div class="stat-label">Mentor Pool</div><div class="stat-value" id="p-mentors">—</div><div class="stat-desc">Trusted helpers with strong response history and contribution signals.</div></div>
+    </div>
+
+    <div class="card">
+      <div class="section-label">AI Recommendations</div>
+      <div class="section-title" style="font-size:22px;margin-bottom:20px">Requests needing attention</div>
+      <div id="rec-list"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, urgencyTag } from '../js/utils.js';
+    import { db, collection, getDocs, query, orderBy } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    document.getElementById('nav-container').innerHTML = buildNav('ai-center');
+
+    function buildAISummary(r) {
+      const map = {
+        'Web Development': 'Responsive layout or frontend issue. Best helpers are frontend mentors comfortable with CSS and JavaScript.',
+        'Design': 'A visual design critique request where feedback on hierarchy, spacing, and messaging would create the most value.',
+        'Career': 'Career coaching request focused on confidence-building, behavioral answers, and entry-level frontend interviews.',
+        'Data & AI': 'Data analysis or ML request requiring Python or SQL expertise.',
+        'Academics': 'Academic support request needing subject matter expertise.',
+        'Community': 'Community-focused request benefiting from active volunteers and organizers.'
+      };
+      return map[r.category] || `${r.category||'Community'} request with ${r.urgency} urgency. Best suited for members with relevant expertise.`;
+    }
+
+    async function load() {
+      const [reqSnap, userSnap] = await Promise.all([
+        getDocs(query(collection(db, 'requests'), orderBy('createdAt', 'desc'))),
+        getDocs(collection(db, 'users'))
+      ]);
+
+      const requests = reqSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const users = userSnap.docs.map(d => d.data());
+
+      const catCount = {};
+      requests.forEach(r => { if (r.category) catCount[r.category] = (catCount[r.category]||0)+1; });
+      const trend = Object.entries(catCount).sort((a,b)=>b[1]-a[1])[0]?.[0] || '—';
+      const urgentCount = requests.filter(r => r.urgency === 'High' && r.status === 'Open').length;
+      const mentorCount = users.filter(u => (u.trustScore||0) >= 70).length;
+
+      document.getElementById('p-trend').textContent = trend;
+      document.getElementById('p-urgent').textContent = urgentCount;
+      document.getElementById('p-mentors').textContent = mentorCount;
+
+      const openReqs = requests.filter(r => r.status === 'Open').slice(0, 6);
+      const recEl = document.getElementById('rec-list');
+
+      if (!openReqs.length) {
+        recEl.innerHTML = `<div class="empty-state"><div class="icon">✨</div><h3>All caught up</h3><p>No open requests right now.</p></div>`;
+        return;
+      }
+
+      recEl.innerHTML = openReqs.map(r => `
+        <div class="rec-item" onclick="window.location.href='request-detail.html?id=${r.id}'">
+          <div class="rec-title">${r.title}</div>
+          <div class="rec-summary">${buildAISummary(r)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">${urgencyTag(r.urgency)}<span class="tag tag-blue">${r.category||'Community'}</span>${(r.tags||[]).slice(0,2).map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+        </div>`).join('');
+    }
+
+    load();
+  </script>
+</body>
+</html>

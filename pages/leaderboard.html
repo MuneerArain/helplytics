@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Leaderboard</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .lb-wrap { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
+    .lb-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+    .rank-row { display: flex; align-items: center; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--border); }
+    .rank-row:last-child { border-bottom: none; }
+    .rank-num { font-family: var(--font-head); font-size: 18px; font-weight: 800; color: var(--text-3); width: 28px; flex-shrink: 0; }
+    .rank-num.gold { color: #d4a32a; }
+    .rank-num.silver { color: #9a9a9a; }
+    .rank-num.bronze { color: #c07040; }
+    .rank-info { flex: 1; }
+    .rank-name { font-family: var(--font-head); font-size: 16px; font-weight: 700; }
+    .rank-skills { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+    .rank-score { text-align: right; }
+    .rank-pct { font-family: var(--font-head); font-size: 18px; font-weight: 800; }
+    .rank-contrib { font-size: 12px; color: var(--text-2); }
+    .badge-item { padding: 16px 0; border-bottom: 1px solid var(--border); }
+    .badge-item:last-child { border-bottom: none; }
+    .badge-name { font-family: var(--font-head); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+    .badge-sub { font-size: 12px; color: var(--text-2); margin-bottom: 10px; }
+    .trust-bar { height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; }
+    .trust-fill { height: 100%; border-radius: 4px; background: linear-gradient(to right, #d4a32a, #2ab09e); }
+    @media (max-width: 700px) { .lb-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0">
+    <div class="hero-eyebrow">Leaderboard</div>
+    <div class="hero-title">Recognize the people who keep the community moving.</div>
+    <div class="hero-sub">Trust score, contribution count, and badges create visible momentum for reliable helpers.</div>
+  </div>
+  <div class="lb-wrap">
+    <div class="lb-grid">
+      <div class="card">
+        <div class="section-label">Top Helpers</div>
+        <div class="section-title" style="font-size:22px;margin-bottom:4px">Rankings</div>
+        <div id="rankings-list"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+      </div>
+      <div class="card">
+        <div class="section-label">Badge System</div>
+        <div class="section-title" style="font-size:22px;margin-bottom:4px">Trust and achievement</div>
+        <div id="badge-list"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, avatarColor, avatarInitials } from '../js/utils.js';
+    import { db, collection, getDocs } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    document.getElementById('nav-container').innerHTML = buildNav('leaderboard');
+
+    const rankClasses = ['gold', 'silver', 'bronze'];
+
+    function getBadges(score, contributions) {
+      const b = [];
+      if (score >= 90) b.push('Top Mentor');
+      if (score >= 70) b.push('Design Ally');
+      if (contributions >= 10) b.push('Fast Responder');
+      if (contributions >= 5) b.push('Community Voice');
+      if (contributions >= 20) b.push('Code Rescuer');
+      return b;
+    }
+
+    async function load() {
+      const snap = await getDocs(collection(db, 'users'));
+      const users = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => (b.trustScore||50) - (a.trustScore||50));
+
+      const rankEl = document.getElementById('rankings-list');
+      rankEl.innerHTML = users.slice(0, 10).map((u, i) => `
+        <div class="rank-row">
+          <div class="rank-num ${rankClasses[i]||''}">#${i+1}</div>
+          <div class="avatar" style="background:${avatarColor(u.name)};color:white;width:36px;height:36px;font-size:12px;flex-shrink:0">${avatarInitials(u.name)}</div>
+          <div class="rank-info">
+            <div class="rank-name">${u.name||'Anonymous'}</div>
+            <div class="rank-skills">${u.skills||'—'}</div>
+          </div>
+          <div class="rank-score">
+            <div class="rank-pct">${u.trustScore||50}%</div>
+            <div class="rank-contrib">${u.contributions||0} contributions</div>
+          </div>
+        </div>`).join('') || '<div style="color:var(--text-3);padding:20px">No users yet.</div>';
+
+      const badgeEl = document.getElementById('badge-list');
+      badgeEl.innerHTML = users.slice(0, 5).map(u => {
+        const badges = getBadges(u.trustScore||50, u.contributions||0);
+        return `
+          <div class="badge-item">
+            <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+              <div class="avatar" style="background:${avatarColor(u.name)};color:white;width:32px;height:32px;font-size:11px;flex-shrink:0">${avatarInitials(u.name)}</div>
+              <div class="badge-name">${u.name||'Anonymous'}</div>
+            </div>
+            <div class="badge-sub">${badges.join(' • ') || 'No badges yet'}</div>
+            <div class="trust-bar"><div class="trust-fill" style="width:${u.trustScore||50}%"></div></div>
+          </div>`;
+      }).join('') || '<div style="color:var(--text-3);padding:20px">No data yet.</div>';
+    }
+
+    load();
+  </script>
+</body>
+</html>

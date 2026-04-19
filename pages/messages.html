@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Messages</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .msg-wrap { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
+    .msg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+    .msg-item { padding: 16px 0; border-bottom: 1px solid var(--border); }
+    .msg-item:last-child { border-bottom: none; }
+    .msg-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .msg-from { font-weight: 600; font-size: 14px; }
+    .msg-time { font-size: 12px; color: var(--text-3); background: var(--bg-2); padding: 3px 8px; border-radius: 20px; }
+    .msg-text { font-size: 13px; color: var(--text-2); line-height: 1.5; }
+    @media (max-width: 700px) { .msg-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0">
+    <div class="hero-eyebrow">Interaction / Messaging</div>
+    <div class="hero-title">Keep support moving through direct communication.</div>
+    <div class="hero-sub">Basic messaging gives helpers and requesters a clear follow-up path once a match happens.</div>
+  </div>
+  <div class="msg-wrap">
+    <div class="msg-grid">
+      <div class="card">
+        <div class="section-label">Conversation Stream</div>
+        <div class="section-title" style="font-size:20px;margin-bottom:16px">Recent messages</div>
+        <div id="msg-list"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+      </div>
+      <div class="card">
+        <div class="section-label">Send Message</div>
+        <div class="section-title" style="font-size:20px;margin-bottom:16px">Start a conversation</div>
+        <div class="input-group">
+          <label>To</label>
+          <select id="msg-to"><option value="">Loading users...</option></select>
+        </div>
+        <div class="input-group">
+          <label>Message</label>
+          <textarea id="msg-body" placeholder="Share support details, ask for files, or suggest next steps." rows="5"></textarea>
+        </div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="sendMessage()">Send</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, requireAuth, showToast, avatarColor, avatarInitials, timeAgo } from '../js/utils.js';
+    import { db, collection, getDocs, addDoc, query, orderBy, serverTimestamp } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    const user = requireAuth();
+    if (!user) throw new Error('not authed');
+    document.getElementById('nav-container').innerHTML = buildNav('dashboard');
+
+    async function loadUsers() {
+      const snap = await getDocs(collection(db, 'users'));
+      const users = snap.docs.filter(d => d.id !== user.uid).map(d => ({ id: d.id, ...d.data() }));
+      const sel = document.getElementById('msg-to');
+      sel.innerHTML = users.map(u => `<option value="${u.id}">${u.name||'Anonymous'}</option>`).join('');
+    }
+
+    async function loadMessages() {
+      const q = query(collection(db, 'messages'), orderBy('createdAt', 'desc'));
+      const snap = await getDocs(q);
+      const messages = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+        .filter(m => m.fromId === user.uid || m.toId === user.uid)
+        .slice(0, 15);
+      const el = document.getElementById('msg-list');
+      if (!messages.length) {
+        el.innerHTML = `<div class="empty-state"><div class="icon">💬</div><h3>No messages yet</h3><p>Start a conversation below.</p></div>`;
+        return;
+      }
+      el.innerHTML = messages.map(m => {
+        const timeStr = m.createdAt ? timeAgo(m.createdAt) : 'Just now';
+        return `<div class="msg-item">
+          <div class="msg-header">
+            <span class="msg-from">${m.fromName||'?'} → ${m.toName||'?'}</span>
+            <span class="msg-time">${timeStr}</span>
+          </div>
+          <div class="msg-text">${m.body}</div>
+        </div>`;
+      }).join('');
+    }
+
+    window.sendMessage = async () => {
+      const toId = document.getElementById('msg-to').value;
+      const body = document.getElementById('msg-body').value.trim();
+      if (!toId || !body) return showToast('Select recipient and type a message', 'error');
+      const toOption = document.getElementById('msg-to').selectedOptions[0];
+      await addDoc(collection(db, 'messages'), {
+        fromId: user.uid, fromName: user.name||'Anonymous',
+        toId, toName: toOption?.text || '?',
+        body, createdAt: serverTimestamp()
+      });
+      await addDoc(collection(db, 'notifications'), {
+        userId: toId,
+        message: `New message from ${user.name}: "${body.substring(0,60)}"`,
+        type: 'Match', read: false, createdAt: serverTimestamp()
+      });
+      document.getElementById('msg-body').value = '';
+      showToast('Message sent! 💬');
+      loadMessages();
+    };
+
+    loadUsers();
+    loadMessages();
+  </script>
+</body>
+</html>

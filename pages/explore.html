@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Explore</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .explore-wrap { max-width: 1100px; margin: 0 auto; padding: 0 32px 64px; }
+    .explore-grid { display: grid; grid-template-columns: 280px 1fr; gap: 24px; margin-top: 24px; }
+    .filter-panel { position: sticky; top: 72px; height: fit-content; }
+    .filter-panel .card { display: flex; flex-direction: column; gap: 16px; }
+    .feed-list { display: flex; flex-direction: column; gap: 14px; }
+    @media (max-width: 900px) { .explore-grid { grid-template-columns: 1fr; } .filter-panel { position: static; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0">
+    <div class="hero-eyebrow">Explore / Feed</div>
+    <div class="hero-title">Browse help requests with filterable community context.</div>
+    <div class="hero-sub">Filter by category, urgency, skills, and location to surface the best matches.</div>
+  </div>
+  <div class="explore-wrap">
+    <div class="explore-grid">
+      <div class="filter-panel">
+        <div class="card">
+          <div class="section-label">Filters</div>
+          <div class="section-title" style="font-size:20px;margin-bottom:0">Refine the feed</div>
+          <div class="input-group" style="margin-bottom:0">
+            <label>Search</label>
+            <input type="text" id="f-search" placeholder="Keyword..." oninput="applyFilters()" />
+          </div>
+          <div class="input-group" style="margin-bottom:0">
+            <label>Category</label>
+            <select id="f-category" onchange="applyFilters()">
+              <option value="">All categories</option>
+              <option>Web Development</option><option>Design</option><option>Career</option>
+              <option>Data & AI</option><option>Academics</option><option>Community</option>
+            </select>
+          </div>
+          <div class="input-group" style="margin-bottom:0">
+            <label>Urgency</label>
+            <select id="f-urgency" onchange="applyFilters()">
+              <option value="">All urgency levels</option>
+              <option>High</option><option>Medium</option><option>Low</option>
+            </select>
+          </div>
+          <div class="input-group" style="margin-bottom:0">
+            <label>Status</label>
+            <select id="f-status" onchange="applyFilters()">
+              <option value="">All statuses</option>
+              <option>Open</option><option>Solved</option>
+            </select>
+          </div>
+          <div class="input-group" style="margin-bottom:0">
+            <label>Skills</label>
+            <input type="text" id="f-skills" placeholder="React, Figma, Git..." oninput="applyFilters()" />
+          </div>
+          <div class="input-group" style="margin-bottom:0">
+            <label>Location</label>
+            <input type="text" id="f-location" placeholder="Karachi, Lahore..." oninput="applyFilters()" />
+          </div>
+          <button class="btn btn-outline" style="width:100%" onclick="clearFilters()">Clear filters</button>
+        </div>
+      </div>
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+          <div style="font-size:14px;color:var(--text-2)"><span id="result-count">0</span> requests found</div>
+          <a href="create-request.html" class="btn btn-primary">+ Post request</a>
+        </div>
+        <div class="feed-list" id="feed-list"><div style="text-align:center;padding:40px"><div class="loading-spinner"></div></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, urgencyTag, statusTag, timeAgo, avatarColor, avatarInitials } from '../js/utils.js';
+    import { db, collection, getDocs, query, orderBy } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    document.getElementById('nav-container').innerHTML = buildNav('explore');
+
+    let allRequests = [];
+
+    async function loadRequests() {
+      const q = query(collection(db, 'requests'), orderBy('createdAt', 'desc'));
+      const snap = await getDocs(q);
+      allRequests = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      applyFilters();
+    }
+
+    window.applyFilters = () => {
+      const search = document.getElementById('f-search').value.toLowerCase();
+      const cat = document.getElementById('f-category').value;
+      const urg = document.getElementById('f-urgency').value;
+      const status = document.getElementById('f-status').value;
+      const skills = document.getElementById('f-skills').value.toLowerCase();
+      const loc = document.getElementById('f-location').value.toLowerCase();
+
+      const filtered = allRequests.filter(r => {
+        if (search && !((r.title||'').toLowerCase().includes(search) || (r.description||'').toLowerCase().includes(search))) return false;
+        if (cat && r.category !== cat) return false;
+        if (urg && r.urgency !== urg) return false;
+        if (status && r.status !== status) return false;
+        if (skills && !(r.tags||[]).join(' ').toLowerCase().includes(skills)) return false;
+        if (loc && !(r.authorLocation||'').toLowerCase().includes(loc)) return false;
+        return true;
+      });
+
+      document.getElementById('result-count').textContent = filtered.length;
+      const el = document.getElementById('feed-list');
+
+      if (!filtered.length) {
+        el.innerHTML = `<div class="card empty-state"><div class="icon">🔍</div><h3>No results found</h3><p>Try adjusting your filters.</p></div>`;
+        return;
+      }
+
+      el.innerHTML = filtered.map(r => `
+        <div class="request-card" onclick="window.location.href='request-detail.html?id=${r.id}'">
+          <div class="tags">${urgencyTag(r.urgency)}${statusTag(r.status)}${(r.tags||[]).slice(0,3).map(t=>`<span class="tag">${t}</span>`).join('')}</div>
+          <h3>${r.title}</h3>
+          <p>${(r.description||'').substring(0,120)}${(r.description||'').length>120?'…':''}</p>
+          <div class="meta">
+            <div style="display:flex;align-items:center;gap:8px">
+              <div class="avatar" style="background:${avatarColor(r.authorName)};color:white;font-size:11px;width:28px;height:28px">${avatarInitials(r.authorName)}</div>
+              <span>${r.authorName||'Anonymous'}</span>
+              ${r.authorLocation ? `<span>• ${r.authorLocation}</span>` : ''}
+            </div>
+            <span style="color:var(--accent);font-weight:500;font-size:12px">Open details →</span>
+          </div>
+        </div>`).join('');
+    };
+
+    window.clearFilters = () => {
+      ['f-search','f-skills','f-location'].forEach(id => document.getElementById(id).value = '');
+      ['f-category','f-urgency','f-status'].forEach(id => document.getElementById(id).value = '');
+      applyFilters();
+    };
+
+    loadRequests();
+  </script>
+</body>
+</html>

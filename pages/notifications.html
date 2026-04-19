@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Notifications</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .notif-wrap { max-width: 760px; margin: 0 auto; padding: 0 32px 64px; }
+    .notif-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background var(--transition); }
+    .notif-item:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+    .notif-item:last-child { border-bottom: none; border-radius: 0 0 var(--radius) var(--radius); }
+    .notif-item:hover { background: var(--surface-2); }
+    .notif-item.unread { background: var(--accent-light); }
+    .notif-message { font-size: 14px; font-weight: 500; margin-bottom: 4px; }
+    .notif-meta { font-size: 12px; color: var(--text-3); }
+    .notif-badge { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 20px; flex-shrink: 0; }
+    .notif-badge.unread { background: var(--accent); color: white; }
+    .notif-badge.read { background: var(--tag-bg); color: var(--text-3); }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0">
+    <div class="hero-eyebrow">Notifications</div>
+    <div class="hero-title">Stay updated on requests, helpers, and trust signals.</div>
+  </div>
+  <div class="notif-wrap" style="margin-top:24px">
+    <div class="card" style="padding:0">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border)">
+        <div class="section-label" style="margin:0">Live Updates</div>
+        <button class="btn btn-outline" style="padding:6px 14px;font-size:12px" onclick="markAllRead()">Mark all read</button>
+      </div>
+      <div id="notif-list"><div style="text-align:center;padding:40px"><div class="loading-spinner"></div></div></div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, requireAuth, showToast, timeAgo } from '../js/utils.js';
+    import { db, collection, query, where, orderBy, getDocs, updateDoc, doc } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    const user = requireAuth();
+    if (!user) throw new Error('not authed');
+    document.getElementById('nav-container').innerHTML = buildNav('notifications');
+
+    let notifDocs = [];
+
+    const typeIcons = { Status: '✅', Match: '🤝', Request: '📬', Reputation: '⭐', Insight: '✦' };
+
+    async function loadNotifs() {
+      const q = query(collection(db, 'notifications'), where('userId', '==', user.uid), orderBy('createdAt', 'desc'));
+      const snap = await getDocs(q);
+      notifDocs = snap.docs;
+      render();
+    }
+
+    function render() {
+      const el = document.getElementById('notif-list');
+      if (!notifDocs.length) {
+        el.innerHTML = `<div class="empty-state"><div class="icon">🔔</div><h3>All quiet</h3><p>No notifications yet.</p></div>`;
+        return;
+      }
+      el.innerHTML = notifDocs.map(d => {
+        const n = d.data();
+        const icon = typeIcons[n.type] || '📌';
+        const ago = n.createdAt ? timeAgo(n.createdAt) : 'Just now';
+        return `
+          <div class="notif-item ${n.read ? '' : 'unread'}" onclick="markRead('${d.id}', this)">
+            <div>
+              <div class="notif-message">${icon} ${n.message}</div>
+              <div class="notif-meta">${n.type||'Update'} • ${ago}</div>
+            </div>
+            <span class="notif-badge ${n.read ? 'read' : 'unread'}">${n.read ? 'Read' : 'Unread'}</span>
+          </div>`;
+      }).join('');
+    }
+
+    window.markRead = async (id, el) => {
+      await updateDoc(doc(db, 'notifications', id), { read: true });
+      el.classList.remove('unread');
+      el.querySelector('.notif-badge').textContent = 'Read';
+      el.querySelector('.notif-badge').className = 'notif-badge read';
+    };
+
+    window.markAllRead = async () => {
+      await Promise.all(notifDocs.filter(d => !d.data().read).map(d => updateDoc(doc(db, 'notifications', d.id), { read: true })));
+      showToast('All notifications marked as read');
+      await loadNotifs();
+    };
+
+    loadNotifs();
+  </script>
+</body>
+</html>

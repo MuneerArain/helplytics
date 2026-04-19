@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Profile</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .profile-wrap { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
+    .profile-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+    .stat-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+    .stat-row:last-child { border-bottom: none; }
+    .stat-row .label { color: var(--text-2); }
+    .stat-row .value { font-weight: 700; font-family: var(--font-head); }
+    .badge-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; background: var(--accent-light); color: var(--accent); border: 1px solid var(--accent); margin: 4px; }
+    @media (max-width: 700px) { .profile-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div id="hero-area" style="margin:24px 32px 0">
+    <div class="hero-banner"><div class="hero-title">Loading profile...</div></div>
+  </div>
+  <div class="profile-wrap">
+    <div class="profile-grid">
+      <div class="card">
+        <div class="section-label">Public Profile</div>
+        <div class="section-title" style="font-size:22px;margin-bottom:16px">Skills and reputation</div>
+        <div class="stat-row"><span class="label">Trust score</span><span class="value" id="p-trust">—</span></div>
+        <div class="stat-row"><span class="label">Contributions</span><span class="value" id="p-contrib">—</span></div>
+        <div class="stat-row"><span class="label">Role</span><span class="value" id="p-role">—</span></div>
+        <div class="stat-row"><span class="label">Location</span><span class="value" id="p-loc">—</span></div>
+        <div style="margin-top:16px"><div style="font-size:12px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">Skills</div><div id="p-skills"></div></div>
+        <div style="margin-top:14px"><div style="font-size:12px;font-weight:600;color:var(--text-3);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:8px">Badges</div><div id="p-badges"></div></div>
+      </div>
+      <div class="card">
+        <div class="section-label">Edit Profile</div>
+        <div class="section-title" style="font-size:22px;margin-bottom:16px">Update your identity</div>
+        <div class="grid-2">
+          <div class="input-group"><label>Name</label><input type="text" id="e-name" /></div>
+          <div class="input-group"><label>Location</label><input type="text" id="e-location" /></div>
+        </div>
+        <div class="input-group"><label>Skills</label><input type="text" id="e-skills" placeholder="Figma, UI/UX, HTML/CSS, Career Guidance" /></div>
+        <div class="input-group"><label>Interests</label><input type="text" id="e-interests" placeholder="Hackathons, UI/UX, Community Building" /></div>
+        <div class="input-group"><label>Bio</label><textarea id="e-bio" rows="3" placeholder="Short intro about yourself..."></textarea></div>
+        <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="saveProfile()">Save profile</button>
+        <div class="divider"></div>
+        <button class="btn btn-outline" style="width:100%;justify-content:center;color:var(--red);border-color:var(--red)" onclick="logout()">Sign out</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:24px">
+      <div class="section-label">Your Requests</div>
+      <div class="section-title" style="font-size:20px;margin-bottom:16px">Activity history</div>
+      <div id="my-requests"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, requireAuth, showToast, setCurrentUser, clearCurrentUser, urgencyTag, statusTag, timeAgo } from '../js/utils.js';
+    import { db, doc, updateDoc, collection, query, where, getDocs, auth, signOut } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    const user = requireAuth();
+    if (!user) throw new Error('not authed');
+    document.getElementById('nav-container').innerHTML = buildNav('profile');
+
+    function getBadges(score, contributions) {
+      const b = [];
+      if (score >= 90) b.push('🏆 Top Mentor');
+      if (score >= 70) b.push('🎨 Design Ally');
+      if (contributions >= 10) b.push('⚡ Fast Responder');
+      if (contributions >= 5) b.push('🗣 Community Voice');
+      if (contributions >= 20) b.push('🛠 Code Rescuer');
+      if (b.length === 0) b.push('🌱 New Member');
+      return b;
+    }
+
+    function renderProfile(u) {
+      document.getElementById('hero-area').innerHTML = `
+        <div class="hero-banner">
+          <div style="display:flex;align-items:center;gap:16px">
+            <div class="avatar" style="background:var(--accent);color:white;width:56px;height:56px;font-size:20px;flex-shrink:0">${(u.name||'?').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2)}</div>
+            <div><div class="hero-title" style="font-size:32px">${u.name||'Anonymous'}</div>
+            <div style="color:rgba(255,255,255,0.5);font-size:14px">${u.role||'Both'} • ${u.location||'—'}</div></div>
+          </div>
+        </div>`;
+      document.getElementById('p-trust').textContent = (u.trustScore||50) + '%';
+      document.getElementById('p-contrib').textContent = u.contributions || 0;
+      document.getElementById('p-role').textContent = u.role || 'Both';
+      document.getElementById('p-loc').textContent = u.location || '—';
+      const skills = (u.skills||'').split(',').map(s=>s.trim()).filter(Boolean);
+      document.getElementById('p-skills').innerHTML = skills.length ? skills.map(s=>`<span class="tag" style="margin:2px">${s}</span>`).join('') : '<span style="color:var(--text-3);font-size:13px">Not set</span>';
+      const badges = getBadges(u.trustScore||50, u.contributions||0);
+      document.getElementById('p-badges').innerHTML = badges.map(b=>`<span class="badge-chip">${b}</span>`).join('');
+      document.getElementById('e-name').value = u.name||'';
+      document.getElementById('e-location').value = u.location||'';
+      document.getElementById('e-skills').value = u.skills||'';
+      document.getElementById('e-interests').value = u.interests||'';
+      document.getElementById('e-bio').value = u.bio||'';
+    }
+
+    async function loadMyRequests() {
+      const q = query(collection(db, 'requests'), where('authorId', '==', user.uid));
+      const snap = await getDocs(q);
+      const el = document.getElementById('my-requests');
+      if (!snap.size) { el.innerHTML = `<div class="empty-state"><div class="icon">📝</div><h3>No requests yet</h3><p><a href="create-request.html" style="color:var(--accent)">Post your first request</a></p></div>`; return; }
+      el.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px">${snap.docs.map(d => {
+        const r = d.data();
+        return `<div class="request-card" onclick="window.location.href='request-detail.html?id=${d.id}'">
+          <div class="tags">${urgencyTag(r.urgency)}${statusTag(r.status)}</div>
+          <h3>${r.title}</h3>
+          <div class="meta"><span>${timeAgo(r.createdAt)}</span><span>${(r.helpers||[]).length} helper(s)</span></div>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    window.saveProfile = async () => {
+      const updates = {
+        name: document.getElementById('e-name').value.trim(),
+        location: document.getElementById('e-location').value.trim(),
+        skills: document.getElementById('e-skills').value.trim(),
+        interests: document.getElementById('e-interests').value.trim(),
+        bio: document.getElementById('e-bio').value.trim()
+      };
+      try {
+        await updateDoc(doc(db, 'users', user.uid), updates);
+        setCurrentUser({ ...user, ...updates });
+        showToast('Profile saved! ✓');
+        renderProfile({ ...user, ...updates });
+      } catch(e) { showToast('Error: ' + e.message, 'error'); }
+    };
+
+    window.logout = async () => {
+      await signOut(auth);
+      clearCurrentUser();
+      window.location.href = '../index.html';
+    };
+
+    renderProfile(user);
+    loadMyRequests();
+  </script>
+</body>
+</html>

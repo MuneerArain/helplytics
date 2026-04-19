@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Request Detail</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .detail-wrap { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
+    .detail-grid { display: grid; grid-template-columns: 1fr 300px; gap: 24px; margin-top: 24px; }
+    .helper-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .helper-item:last-child { border-bottom: none; }
+    .trust-badge { background: var(--accent-light); color: var(--accent); border: 1px solid var(--accent); border-radius: 20px; padding: 3px 10px; font-size: 12px; font-weight: 600; margin-left: auto; flex-shrink: 0; }
+    @media (max-width: 900px) { .detail-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div id="hero-area" style="margin:24px 32px 0">
+    <div style="text-align:center;padding:40px"><div class="loading-spinner"></div></div>
+  </div>
+  <div class="detail-wrap">
+    <div class="detail-grid">
+      <div>
+        <div class="card" style="margin-bottom:20px" id="ai-summary-card">
+          <div class="section-label">AI Summary</div>
+          <div id="ai-summary-content"><div class="loading-spinner"></div></div>
+        </div>
+        <div class="card" id="actions-card" style="display:none">
+          <div class="section-label">Actions</div>
+          <div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap">
+            <button class="btn btn-primary" id="btn-help" onclick="iCanHelp()">🤝 I can help</button>
+            <button class="btn btn-outline" id="btn-solve" onclick="markSolved()">✓ Mark as solved</button>
+            <a href="messages.html" class="btn btn-outline">💬 Message</a>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="card" style="margin-bottom:20px" id="requester-card">
+          <div class="section-label">Requester</div>
+          <div id="requester-content"><div class="loading-spinner"></div></div>
+        </div>
+        <div class="card" id="helpers-card">
+          <div class="section-label">Helpers</div>
+          <div class="section-title" style="font-size:18px;margin-bottom:12px">People ready to support</div>
+          <div id="helpers-list"><div style="color:var(--text-3);font-size:14px">No helpers yet.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, getCurrentUser, showToast, urgencyTag, statusTag, avatarColor, avatarInitials, timeAgo } from '../js/utils.js';
+    import { db, doc, getDoc, updateDoc, collection, getDocs, addDoc, serverTimestamp } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    document.getElementById('nav-container').innerHTML = buildNav('explore');
+    const user = getCurrentUser();
+
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('id');
+    let request = null;
+
+    async function loadRequest() {
+      if (!id) { document.getElementById('hero-area').innerHTML = '<div class="hero-banner"><div class="hero-title">Request not found.</div></div>'; return; }
+      const snap = await getDoc(doc(db, 'requests', id));
+      if (!snap.exists()) { document.getElementById('hero-area').innerHTML = '<div class="hero-banner"><div class="hero-title">Request not found.</div></div>'; return; }
+      request = snap.data();
+
+      document.getElementById('hero-area').innerHTML = `
+        <div class="hero-banner">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">${urgencyTag(request.urgency)}${statusTag(request.status)}${(request.tags||[]).map(t=>`<span class="tag tag-blue">${t}</span>`).join('')}</div>
+          <div class="hero-title">${request.title}</div>
+          <div class="hero-sub">${request.description||''}</div>
+        </div>`;
+
+      const aiText = buildAISummary(request);
+      document.getElementById('ai-summary-content').innerHTML = `
+        <div style="display:flex;align-items:flex-start;gap:12px;margin-bottom:14px">
+          <div class="avatar" style="background:var(--accent);color:white;font-size:11px;width:32px;height:32px;flex-shrink:0">H</div>
+          <p style="font-size:14px;color:var(--text);line-height:1.6">${aiText}</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${(request.tags||[]).map(t=>`<span class="tag">${t}</span>`).join('')}</div>`;
+
+      document.getElementById('requester-content').innerHTML = `
+        <div style="display:flex;align-items:center;gap:12px;margin-top:8px">
+          <div class="avatar" style="background:${avatarColor(request.authorName)};color:white;width:40px;height:40px;font-size:14px">${avatarInitials(request.authorName)}</div>
+          <div><div style="font-weight:700;font-family:var(--font-head)">${request.authorName||'Anonymous'}</div>
+          <div style="font-size:12px;color:var(--text-2)">${request.authorLocation||'—'}</div></div>
+        </div>`;
+
+      if (user) {
+        document.getElementById('actions-card').style.display = 'block';
+        if (request.authorId !== user.uid) {
+          document.getElementById('btn-solve').style.display = 'none';
+        }
+        if (request.status === 'Solved') {
+          document.getElementById('btn-help').disabled = true;
+          document.getElementById('btn-help').textContent = '✓ Solved';
+        }
+      }
+
+      await loadHelpers();
+    }
+
+    function buildAISummary(r) {
+      const urgMap = { High: 'urgent, high-priority', Medium: 'moderate urgency', Low: 'flexible timeline' };
+      return `This is a ${r.category||'community'} request with ${urgMap[r.urgency]||'standard'} urgency. ${r.description ? r.description.substring(0,100) + '...' : ''} Best suited for helpers with expertise in ${(r.tags||[r.category]).slice(0,2).join(' and ')}.`;
+    }
+
+    async function loadHelpers() {
+      const helpers = request.helpers || [];
+      if (!helpers.length) return;
+      const el = document.getElementById('helpers-list');
+      const items = await Promise.all(helpers.map(async uid => {
+        try {
+          const snap = await getDoc(doc(db, 'users', uid));
+          return snap.exists() ? { uid, ...snap.data() } : null;
+        } catch { return null; }
+      }));
+      el.innerHTML = items.filter(Boolean).map(h => `
+        <div class="helper-item">
+          <div class="avatar" style="background:${avatarColor(h.name)};color:white;width:36px;height:36px;font-size:12px">${avatarInitials(h.name)}</div>
+          <div><div style="font-weight:600;font-size:14px">${h.name}</div><div style="font-size:12px;color:var(--text-2)">${h.skills||'—'}</div></div>
+          <div class="trust-badge">Trust ${h.trustScore||50}%</div>
+        </div>`).join('');
+    }
+
+    window.iCanHelp = async () => {
+      if (!user) return showToast('Please login first', 'error');
+      const helpers = request.helpers || [];
+      if (helpers.includes(user.uid)) return showToast('You already offered to help!');
+      helpers.push(user.uid);
+      await updateDoc(doc(db, 'requests', id), { helpers });
+      await addDoc(collection(db, 'notifications'), {
+        userId: request.authorId,
+        message: `${user.name} offered help on "${request.title}"`,
+        type: 'Match', read: false, createdAt: serverTimestamp()
+      });
+      request.helpers = helpers;
+      showToast('Offer sent! The requester has been notified. 🎉');
+      await loadHelpers();
+    };
+
+    window.markSolved = async () => {
+      if (!user || user.uid !== request.authorId) return showToast('Only the requester can mark this solved', 'error');
+      await updateDoc(doc(db, 'requests', id), { status: 'Solved' });
+      (request.helpers||[]).forEach(async uid => {
+        const uSnap = await getDoc(doc(db, 'users', uid));
+        if (uSnap.exists()) {
+          const d = uSnap.data();
+          await updateDoc(doc(db, 'users', uid), { contributions: (d.contributions||0)+1, trustScore: Math.min(100, (d.trustScore||50)+5) });
+        }
+        await addDoc(collection(db, 'notifications'), { userId: uid, message: `"${request.title}" was marked as solved`, type: 'Status', read: false, createdAt: serverTimestamp() });
+      });
+      showToast('Marked as solved! Helpers have been rewarded. ✓');
+      setTimeout(() => location.reload(), 1000);
+    };
+
+    loadRequest();
+  </script>
+</body>
+</html>

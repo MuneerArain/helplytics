@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Create Request</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .create-wrap { max-width: 1000px; margin: 0 auto; padding: 0 32px 64px; }
+    .create-grid { display: grid; grid-template-columns: 1fr 320px; gap: 24px; margin-top: 24px; }
+    .ai-panel { position: sticky; top: 72px; height: fit-content; }
+    .ai-panel .card { border-left: 3px solid var(--accent); }
+    .ai-row { display: flex; justify-content: space-between; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+    .ai-row:last-child { border-bottom: none; }
+    .ai-row .ai-key { font-size: 13px; color: var(--text-2); flex-shrink: 0; width: 130px; }
+    .ai-row .ai-val { font-size: 13px; font-weight: 600; color: var(--text); text-align: right; }
+    .char-count { font-size: 12px; color: var(--text-3); text-align: right; margin-top: 4px; }
+    @media (max-width: 900px) { .create-grid { grid-template-columns: 1fr; } .ai-panel { position: static; } }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0">
+    <div class="hero-eyebrow">Create Request</div>
+    <div class="hero-title">Turn a rough problem into a clear help request.</div>
+    <div class="hero-sub">Use built-in AI suggestions for category, urgency, tags, and a stronger description rewrite.</div>
+  </div>
+  <div class="create-wrap">
+    <div class="create-grid">
+      <div class="card">
+        <div class="input-group">
+          <label>Title *</label>
+          <input type="text" id="r-title" placeholder="Need review on my JavaScript quiz app before submission" maxlength="100" oninput="updateAI();updateCharCount('r-title','title-count',100)" />
+          <div class="char-count"><span id="title-count">0</span>/100</div>
+        </div>
+        <div class="input-group">
+          <label>Description *</label>
+          <textarea id="r-desc" placeholder="Explain the challenge, your current progress, deadline, and what kind of help would be useful." rows="6" maxlength="600" oninput="updateAI();updateCharCount('r-desc','desc-count',600)"></textarea>
+          <div class="char-count"><span id="desc-count">0</span>/600</div>
+        </div>
+        <div class="grid-2">
+          <div class="input-group">
+            <label>Tags</label>
+            <input type="text" id="r-tags" placeholder="JavaScript, Debugging, Review" />
+          </div>
+          <div class="input-group">
+            <label>Category</label>
+            <select id="r-category">
+              <option>Web Development</option><option>Design</option><option>Career</option>
+              <option>Data & AI</option><option>Academics</option><option>Community</option>
+            </select>
+          </div>
+        </div>
+        <div class="input-group">
+          <label>Urgency</label>
+          <select id="r-urgency">
+            <option>High</option><option selected>Medium</option><option>Low</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:12px;margin-top:8px">
+          <button class="btn btn-outline" onclick="applyAISuggestions()">✦ Apply AI suggestions</button>
+          <button class="btn btn-primary" onclick="publishRequest()" id="publish-btn">Publish request</button>
+        </div>
+      </div>
+
+      <div class="ai-panel">
+        <div class="card">
+          <div class="section-label">AI Assistant</div>
+          <div class="section-title" style="font-size:20px;margin-bottom:16px">Smart request guidance</div>
+          <div class="ai-row"><span class="ai-key">Suggested category</span><span class="ai-val" id="ai-category">—</span></div>
+          <div class="ai-row"><span class="ai-key">Detected urgency</span><span class="ai-val" id="ai-urgency">—</span></div>
+          <div class="ai-row"><span class="ai-key">Suggested tags</span><span class="ai-val" id="ai-tags" style="max-width:160px">Start typing...</span></div>
+          <div class="ai-row" style="flex-direction:column;gap:6px;align-items:flex-start">
+            <span class="ai-key">Rewrite suggestion</span>
+            <span id="ai-rewrite" style="font-size:12px;color:var(--text-2);line-height:1.5">Start describing the challenge to generate a stronger version.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, requireAuth, showToast, aiSuggestCategory, aiDetectUrgency, aiSuggestTags, aiRewriteSuggestion } from '../js/utils.js';
+    import { db, collection, addDoc, serverTimestamp } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    const user = requireAuth();
+    if (!user) throw new Error('not authed');
+    document.getElementById('nav-container').innerHTML = buildNav('explore');
+
+    let lastAI = {};
+
+    window.updateCharCount = (inputId, countId, max) => {
+      const len = document.getElementById(inputId).value.length;
+      document.getElementById(countId).textContent = len;
+    };
+
+    window.updateAI = () => {
+      const title = document.getElementById('r-title').value;
+      const desc = document.getElementById('r-desc').value;
+      if (!title && !desc) return;
+      const cat = aiSuggestCategory(title, desc);
+      const urg = aiDetectUrgency(title, desc);
+      const tags = aiSuggestTags(title, desc);
+      const rewrite = aiRewriteSuggestion(title, desc);
+      lastAI = { cat, urg, tags, rewrite };
+      document.getElementById('ai-category').textContent = cat;
+      document.getElementById('ai-urgency').textContent = urg;
+      document.getElementById('ai-tags').textContent = tags.length ? tags.join(', ') : 'Add more detail...';
+      document.getElementById('ai-rewrite').textContent = rewrite || 'Keep typing for a rewrite suggestion...';
+    };
+
+    window.applyAISuggestions = () => {
+      if (!lastAI.cat) return showToast('Type a title first', 'error');
+      document.getElementById('r-category').value = lastAI.cat;
+      document.getElementById('r-urgency').value = lastAI.urg;
+      if (lastAI.tags?.length) document.getElementById('r-tags').value = lastAI.tags.join(', ');
+      if (lastAI.rewrite) document.getElementById('r-desc').value = lastAI.rewrite;
+      showToast('AI suggestions applied ✦');
+    };
+
+    window.publishRequest = async () => {
+      const title = document.getElementById('r-title').value.trim();
+      const description = document.getElementById('r-desc').value.trim();
+      if (!title || !description) return showToast('Title and description are required', 'error');
+
+      const btn = document.getElementById('publish-btn');
+      btn.disabled = true;
+      btn.textContent = 'Publishing...';
+
+      const tags = document.getElementById('r-tags').value.split(',').map(t => t.trim()).filter(Boolean);
+      const category = document.getElementById('r-category').value;
+      const urgency = document.getElementById('r-urgency').value;
+
+      try {
+        const ref = await addDoc(collection(db, 'requests'), {
+          title, description, tags, category, urgency,
+          status: 'Open',
+          authorId: user.uid,
+          authorName: user.name || 'Anonymous',
+          authorLocation: user.location || '',
+          helpers: [],
+          createdAt: serverTimestamp()
+        });
+        await addDoc(collection(db, 'notifications'), {
+          userId: user.uid,
+          message: `Your request "${title}" is now live in the community feed`,
+          type: 'Request',
+          read: false,
+          createdAt: serverTimestamp()
+        });
+        showToast('Request published! 🎉');
+        setTimeout(() => window.location.href = `request-detail.html?id=${ref.id}`, 800);
+      } catch(e) {
+        showToast('Error: ' + e.message, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Publish request';
+      }
+    };
+  </script>
+</body>
+</html>

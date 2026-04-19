@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelpHub AI – Dashboard</title>
+  <link rel="stylesheet" href="../css/shared.css" />
+  <style>
+    .dash-wrap { max-width: 1100px; margin: 0 auto; padding: 0 32px 64px; }
+    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 28px; }
+    .main-grid { display: grid; grid-template-columns: 1fr 340px; gap: 24px; }
+    .insight-box { background: var(--accent-light); border: 1px solid var(--accent); border-radius: var(--radius); padding: 20px; margin-bottom: 20px; }
+    .insight-box .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); font-weight: 600; margin-bottom: 6px; }
+    .insight-box p { font-size: 14px; color: var(--text); line-height: 1.6; }
+    .quick-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+    .user-welcome { margin-bottom: 24px; }
+    .user-welcome h2 { font-family: var(--font-head); font-size: 24px; font-weight: 800; }
+    .user-welcome p { color: var(--text-2); font-size: 14px; }
+    @media (max-width: 900px) {
+      .stats-row { grid-template-columns: 1fr 1fr; }
+      .main-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="nav-container"></div>
+  <div class="hero-banner" style="margin:24px 32px 0">
+    <div class="hero-eyebrow">Dashboard</div>
+    <div class="hero-title" id="hero-greeting">Welcome back.</div>
+    <div class="hero-sub">Here's what's happening in your community today.</div>
+  </div>
+  <div class="dash-wrap" style="margin-top:24px">
+    <div class="stats-row" id="stats-row">
+      <div class="stat-card"><div class="stat-label">Your Requests</div><div class="stat-value" id="s-my-req">—</div><div class="stat-desc">Posts you've created</div></div>
+      <div class="stat-card"><div class="stat-label">Trust Score</div><div class="stat-value" id="s-trust">—</div><div class="stat-desc">Your reputation score</div></div>
+      <div class="stat-card"><div class="stat-label">Contributions</div><div class="stat-value" id="s-contrib">—</div><div class="stat-desc">Times you've helped</div></div>
+      <div class="stat-card"><div class="stat-label">Open Requests</div><div class="stat-value" id="s-open">—</div><div class="stat-desc">Community needs help</div></div>
+    </div>
+
+    <div class="main-grid">
+      <div>
+        <div class="quick-actions">
+          <a href="create-request.html" class="btn btn-primary">+ Post a request</a>
+          <a href="explore.html" class="btn btn-outline">Browse feed</a>
+          <a href="ai-center.html" class="btn btn-outline">✦ AI Center</a>
+        </div>
+        <div class="card" style="margin-bottom:20px">
+          <div class="section-label">Recent Requests</div>
+          <div class="section-title" style="font-size:20px;margin-bottom:16px">Your activity</div>
+          <div id="recent-requests"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+        </div>
+        <div class="card">
+          <div class="section-label">Community Feed</div>
+          <div class="section-title" style="font-size:20px;margin-bottom:16px">Requests needing help</div>
+          <div id="community-feed"><div style="text-align:center;padding:20px"><div class="loading-spinner"></div></div></div>
+          <a href="explore.html" class="btn btn-outline" style="margin-top:16px">View all requests →</a>
+        </div>
+      </div>
+
+      <div>
+        <div class="insight-box">
+          <div class="label">✦ AI Insight</div>
+          <p id="ai-insight">Loading community insights...</p>
+        </div>
+        <div class="card" style="margin-bottom:20px">
+          <div class="section-label">Your Profile</div>
+          <div id="profile-snippet"></div>
+          <a href="profile.html" class="btn btn-outline" style="margin-top:14px;width:100%;justify-content:center">Edit profile →</a>
+        </div>
+        <div class="card">
+          <div class="section-label">Quick Links</div>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+            <a href="leaderboard.html" class="btn btn-outline" style="justify-content:flex-start">🏆 Leaderboard</a>
+            <a href="messages.html" class="btn btn-outline" style="justify-content:flex-start">💬 Messages</a>
+            <a href="notifications.html" class="btn btn-outline" style="justify-content:flex-start">🔔 Notifications</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="toast"></div>
+
+  <script type="module">
+    import { initTheme, toggleTheme, buildNav, requireAuth, showToast, urgencyTag, statusTag, timeAgo } from '../js/utils.js';
+    import { db, collection, getDocs, query, where, orderBy } from '../js/firebase.js';
+
+    initTheme();
+    window.__toggleTheme = toggleTheme;
+    const user = requireAuth();
+    if (!user) throw new Error('not authed');
+    document.getElementById('nav-container').innerHTML = buildNav('dashboard');
+    document.getElementById('hero-greeting').textContent = `Welcome back, ${user.name?.split(' ')[0] || 'friend'}.`;
+
+    document.getElementById('s-trust').textContent = (user.trustScore || 50) + '%';
+    document.getElementById('s-contrib').textContent = user.contributions || 0;
+
+    document.getElementById('profile-snippet').innerHTML = `
+      <div style="display:flex;align-items:center;gap:12px;margin-top:8px">
+        <div class="avatar" style="background:var(--accent);color:white;width:44px;height:44px;font-size:15px">${(user.name||'?').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2)}</div>
+        <div><div style="font-weight:700;font-family:var(--font-head)">${user.name||'Anonymous'}</div>
+        <div style="font-size:12px;color:var(--text-2)">${user.role||'Both'} • ${user.location||'—'}</div></div>
+      </div>
+      <div class="divider"></div>
+      <div style="font-size:13px;color:var(--text-2)">Skills: ${user.skills||'Not set'}</div>
+    `;
+
+    async function loadDash() {
+      try {
+        const allReq = await getDocs(collection(db, 'requests'));
+        const myReqs = allReq.docs.filter(d => d.data().authorId === user.uid);
+        const openReqs = allReq.docs.filter(d => d.data().status === 'Open');
+        document.getElementById('s-my-req').textContent = myReqs.length;
+        document.getElementById('s-open').textContent = openReqs.length;
+
+        const topCat = {};
+        allReq.docs.forEach(d => { const c = d.data().category; if (c) topCat[c] = (topCat[c]||0)+1; });
+        const trending = Object.entries(topCat).sort((a,b)=>b[1]-a[1])[0]?.[0] || 'Web Development';
+        document.getElementById('ai-insight').textContent = `Trending category: ${trending}. ${openReqs.length} open requests need helpers. Your trust score is ${user.trustScore||50}% — keep helping to grow it!`;
+
+        const recentEl = document.getElementById('recent-requests');
+        if (!myReqs.length) {
+          recentEl.innerHTML = `<div class="empty-state"><div class="icon">📝</div><h3>No requests yet</h3><p><a href="create-request.html" style="color:var(--accent)">Post your first request</a></p></div>`;
+        } else {
+          recentEl.innerHTML = myReqs.slice(0,3).map(d => {
+            const r = d.data();
+            return `<div class="request-card" style="margin-bottom:12px" onclick="window.location.href='request-detail.html?id=${d.id}'">
+              <div class="tags">${urgencyTag(r.urgency)}${statusTag(r.status)}</div>
+              <h3>${r.title}</h3>
+              <div class="meta"><span>${timeAgo(r.createdAt)}</span></div>
+            </div>`;
+          }).join('');
+        }
+
+        const feedEl = document.getElementById('community-feed');
+        const others = allReq.docs.filter(d => d.data().authorId !== user.uid && d.data().status === 'Open').slice(0, 3);
+        if (!others.length) {
+          feedEl.innerHTML = `<div class="empty-state"><div class="icon">🎉</div><h3>All caught up!</h3><p>No open requests right now.</p></div>`;
+        } else {
+          feedEl.innerHTML = others.map(d => {
+            const r = d.data();
+            return `<div class="request-card" style="margin-bottom:12px" onclick="window.location.href='request-detail.html?id=${d.id}'">
+              <div class="tags">${urgencyTag(r.urgency)}</div>
+              <h3>${r.title}</h3>
+              <div class="meta"><span>${r.authorName||'Anonymous'}</span><span>${timeAgo(r.createdAt)}</span></div>
+            </div>`;
+          }).join('');
+        }
+      } catch(e) { showToast('Error loading data', 'error'); console.error(e); }
+    }
+
+    loadDash();
+  </script>
+</body>
+</html>
